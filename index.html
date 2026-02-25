@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 压力测试台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- ===== Header ===== -->
+<header class="app-header">
+  <div class="header-left">
+    <span class="logo">⚡</span>
+    <span class="app-title">AI 压力测试台</span>
+  </div>
+  <div class="header-right">
+    <span class="status-badge status-idle" id="status-badge">空闲</span>
+    <span class="timer" id="timer">00:00</span>
+  </div>
+</header>
+
+<main class="app-main">
+
+  <!-- ===== Config Panel ===== -->
+  <div class="panel">
+    <div class="tab-bar" id="config-tabs">
+      <button class="tab-btn active" data-tab="request">请求配置</button>
+      <button class="tab-btn" data-tab="load">负载配置</button>
+      <button class="tab-btn" data-tab="scenario">场景模板</button>
+    </div>
+
+    <!-- Request Tab -->
+    <div class="tab-panel active" id="tab-request">
+      <div class="form-grid">
+        <div class="form-group span-2">
+          <label class="field-label">目标 URL</label>
+          <input type="text" id="url" placeholder="https://api.example.com/v1/chat/completions" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">Method</label>
+          <select id="method">
+            <option>POST</option>
+            <option>GET</option>
+            <option>PUT</option>
+            <option>DELETE</option>
+            <option>PATCH</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="field-label">Bearer Token（API Key）</label>
+          <input type="password" id="token" placeholder="sk-..." autocomplete="off" />
+        </div>
+        <div class="form-group span-2">
+          <label class="field-label">额外 Headers（JSON 对象，可选）</label>
+          <textarea id="headers" rows="2" placeholder='{"X-Custom-Header": "value"}'></textarea>
+        </div>
+        <div class="form-group span-2">
+          <label class="field-label">Body（JSON 字符串，仅 POST/PUT/PATCH；场景模板会覆盖此项）</label>
+          <textarea id="body" rows="5" placeholder='{"key": "value"}'></textarea>
+        </div>
+      </div>
+    </div>
+
+    <!-- Load Tab -->
+    <div class="tab-panel" id="tab-load">
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="field-label">总请求数（0 = 不限，依赖时长）</label>
+          <input type="number" id="totalRequests" value="100" min="0" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">持续时长（秒，0 = 不限，依赖总数）</label>
+          <input type="number" id="durationSec" value="0" min="0" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">并发数 concurrency</label>
+          <input type="number" id="concurrency" value="10" min="1" max="500" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">QPS 限速（0 = 不限）</label>
+          <input type="number" id="qpsLimit" value="0" min="0" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">超时 timeoutMs</label>
+          <input type="number" id="timeoutMs" value="30000" min="100" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">最大重试次数</label>
+          <input type="number" id="maxRetries" value="0" min="0" max="5" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">重试退避 retryBackoffMs</label>
+          <input type="number" id="retryBackoffMs" value="1000" min="0" />
+        </div>
+        <div class="form-group">
+          <label class="field-label">采样率 %（控制详情条数）</label>
+          <input type="number" id="sampleRate" value="100" min="1" max="100" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Scenario Tab -->
+    <div class="tab-panel" id="tab-scenario">
+      <div class="scenario-selector" id="scenario-selector">
+        <button class="scenario-btn active" data-scenario="http">HTTP 通用</button>
+        <button class="scenario-btn" data-scenario="chat">AI Chat</button>
+        <button class="scenario-btn" data-scenario="image">AI 生图</button>
+        <button class="scenario-btn" data-scenario="stream">Streaming</button>
+      </div>
+
+      <!-- HTTP params -->
+      <div class="scenario-params visible" id="params-http">
+        <div class="hint-box">直接使用【请求配置】中的 URL / Method / Body，无需额外配置。</div>
+      </div>
+
+      <!-- Chat params -->
+      <div class="scenario-params" id="params-chat">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="field-label">Model</label>
+            <input type="text" id="chatModel" value="gpt-3.5-turbo" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">Temperature</label>
+            <input type="number" id="chatTemperature" value="0.7" min="0" max="2" step="0.1" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">Max Tokens</label>
+            <input type="number" id="chatMaxTokens" value="512" min="1" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">流式输出（stream）</label>
+            <div class="toggle-wrap">
+              <label class="switch">
+                <input type="checkbox" id="chatStream" />
+                <span class="slider"></span>
+              </label>
+              <span class="toggle-label">开启 stream=true</span>
+            </div>
+          </div>
+          <div class="form-group span-2">
+            <label class="field-label">Messages（JSON Array）</label>
+            <textarea id="chatMessages" rows="4">[{"role": "user", "content": "Hello, how are you?"}]</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Image params -->
+      <div class="scenario-params" id="params-image">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="field-label">Model</label>
+            <input type="text" id="imageModel" value="dall-e-3" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">Size</label>
+            <select id="imageSize">
+              <option>1024x1024</option>
+              <option>1792x1024</option>
+              <option>1024x1792</option>
+              <option>512x512</option>
+              <option>256x256</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">Quality</label>
+            <select id="imageQuality">
+              <option>standard</option>
+              <option>hd</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">n（数量）</label>
+            <input type="number" id="imageN" value="1" min="1" max="4" />
+          </div>
+          <div class="form-group span-2">
+            <label class="field-label">Prompt</label>
+            <textarea id="imagePrompt" rows="3">A beautiful sunset over the ocean, photorealistic</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stream params -->
+      <div class="scenario-params" id="params-stream">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="field-label">Model</label>
+            <input type="text" id="streamModel" value="gpt-3.5-turbo" />
+          </div>
+          <div class="form-group span-2">
+            <label class="field-label">Messages（JSON Array，强制 stream=true）</label>
+            <textarea id="streamMessages" rows="4">[{"role": "user", "content": "Write a detailed paragraph about the future of technology."}]</textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Controls Bar ===== -->
+  <div class="controls-bar">
+    <div class="controls-left">
+      <button class="btn btn-primary" id="btn-start">▶ 开始</button>
+      <button class="btn btn-danger" id="btn-stop" disabled>⏹ 停止</button>
+      <button class="btn btn-ghost" id="btn-reset">↺ 重置</button>
+    </div>
+    <div class="controls-right">
+      <button class="btn btn-secondary" id="btn-export-json" disabled>↓ 导出 JSON</button>
+      <button class="btn btn-secondary" id="btn-export-csv" disabled>↓ 导出 CSV</button>
+    </div>
+    <span class="cors-notice">⚠ 浏览器跨域限制：若接口未配置 CORS，请通过本地代理转发</span>
+  </div>
+
+  <!-- ===== Metrics Grid ===== -->
+  <div class="metrics-grid">
+
+    <!-- Card 1: Request Overview -->
+    <div class="metric-card">
+      <div class="metric-card-title">请求总览</div>
+      <div class="metric-row">
+        <span class="metric-row-label">已发起</span>
+        <span class="metric-row-value" id="m-sent">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-row-label">已完成</span>
+        <span class="metric-row-value c-success" id="m-completed">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-row-label">进行中</span>
+        <span class="metric-row-value c-warning" id="m-inflight">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-row-label">失败</span>
+        <span class="metric-row-value c-error" id="m-failed">0</span>
+      </div>
+    </div>
+
+    <!-- Card 2: Success Rate -->
+    <div class="metric-card">
+      <div class="metric-card-title">成功率</div>
+      <div class="metric-big c-success" id="m-success-rate">—</div>
+      <div class="metric-sub">成功 / 完成</div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="m-progress-fill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- Card 3: RPS -->
+    <div class="metric-card">
+      <div class="metric-card-title">当前 RPS</div>
+      <div class="metric-big c-primary" id="m-rps">—</div>
+      <div class="metric-sub">请求 / 秒（5s 滑动窗口）</div>
+    </div>
+
+    <!-- Card 4: Timer -->
+    <div class="metric-card">
+      <div class="metric-card-title">运行时长</div>
+      <div class="metric-big" id="m-elapsed">—</div>
+      <div class="metric-sub">秒</div>
+    </div>
+
+    <!-- Card 5: Latency -->
+    <div class="metric-card span-2">
+      <div class="metric-card-title">延迟分布</div>
+      <div class="latency-grid">
+        <div class="lat-cell">
+          <div class="lat-lbl">平均</div>
+          <div class="lat-val" id="m-avg">—</div>
+        </div>
+        <div class="lat-cell">
+          <div class="lat-lbl">P50</div>
+          <div class="lat-val" id="m-p50">—</div>
+        </div>
+        <div class="lat-cell">
+          <div class="lat-lbl">P95</div>
+          <div class="lat-val c-warning" id="m-p95">—</div>
+        </div>
+        <div class="lat-cell">
+          <div class="lat-lbl">P99</div>
+          <div class="lat-val c-error" id="m-p99">—</div>
+        </div>
+        <div class="lat-cell">
+          <div class="lat-lbl">最大</div>
+          <div class="lat-val c-error" id="m-max">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 6: Errors -->
+    <div class="metric-card span-2">
+      <div class="metric-card-title">错误分布</div>
+      <div class="error-chips" id="m-errors">
+        <span class="c-muted">暂无错误</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===== Results Section ===== -->
+  <div class="panel">
+    <div class="tab-bar" id="result-tabs">
+      <button class="tab-btn active" data-result-tab="details">采样详情</button>
+      <button class="tab-btn" data-result-tab="stream">流式输出</button>
+    </div>
+
+    <!-- Details Tab -->
+    <div class="result-panel active" id="result-details">
+      <div class="table-wrapper">
+        <table class="details-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>时间</th>
+              <th>状态</th>
+              <th>延迟</th>
+              <th>TTFB</th>
+              <th>首包</th>
+              <th>Chunks</th>
+              <th>错误</th>
+              <th>响应预览</th>
+            </tr>
+          </thead>
+          <tbody id="details-tbody">
+            <tr><td colspan="9" class="empty-hint">运行任务后将显示采样结果</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Stream Tab -->
+    <div class="result-panel" id="result-stream">
+      <div class="stream-header">
+        <button class="btn btn-ghost btn-sm" id="btn-clear-stream">清空</button>
+        <span class="stream-stats" id="stream-stats">等待流式响应...</span>
+      </div>
+      <div class="stream-body" id="stream-body"></div>
+    </div>
+
+  </div>
+
+</main>
+
+<!-- Scripts (load order matters) -->
+<script src="metrics.js"></script>
+<script src="request-client.js"></script>
+<script src="scenarios/http.js"></script>
+<script src="scenarios/chat.js"></script>
+<script src="scenarios/image.js"></script>
+<script src="scenarios/stream.js"></script>
+<script src="task-runner.js"></script>
+<script src="export.js"></script>
+<script src="main.js"></script>
+
+</body>
+</html>
